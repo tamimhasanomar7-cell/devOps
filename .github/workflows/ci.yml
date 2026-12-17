@@ -1,0 +1,38 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image labelled with the commit
+        run: docker build --build-arg APP_VERSION=${GITHUB_SHA::7} -t harbourpay-limits:${GITHUB_SHA::7} .
+      - name: Smoke test the built image
+        run: |
+          docker run -d --name smoke harbourpay-limits:${GITHUB_SHA::7}
+          sleep 4
+          docker exec smoke python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/health').read().decode())"
+      - name: Clean up
+        if: always()
+        run: docker rm -f smoke || true
